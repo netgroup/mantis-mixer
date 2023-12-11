@@ -1,0 +1,25 @@
+
+output_pcap: output.pcap
+output_label: output.csv
+
+preprocess:
+  name: my_routine1
+  type: substitute
+  params: 
+    - IP_SRC: 10.0.0.1
+      IP_GW: 10.0.0.100
+      MAC_SRC: 01:02:03:04:05:06
+      IP_NET: 10.0.0.0/21
+      APPLICATION: # application level
+        - src: Host: 1.2.3.4
+          dst: Host: 1.2.3.4
+traces:
+  - name: sample_trace # for CSV label
+    trace: "pcaps/capture.pcap" # file:// or https://
+    metadata: "pcaps/capture.meta" # info IP, network, GW, MAC
+    start_at: 600 # initial time offset
+    preprocess: 
+      - my_routine1
+  - name: sample_trace2
+    source: "pcaps/capture2.pcap"
+    start_at: 600

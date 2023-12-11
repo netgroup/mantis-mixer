@@ -1,5 +1,0 @@
-[{
-    "id": "sample_trace",
-    "source": "pcaps/capture.pcap",
-    "start_at": 600,
-}]
