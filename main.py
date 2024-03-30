@@ -1,19 +1,12 @@
+import typer
 from scapy.all import *
 import requests
 import hashlib
 import yaml
+import segno
+from rich import print
 
 DATA_FOLDER = 'data'
-packet_buffer = []
-packet_buffer_len = 1000
-
-#read configuration from file
-with open("conf.yaml") as stream:
-    try:
-        config = yaml.safe_load(stream)
-        #print(config)
-    except yaml.YAMLError as exc:
-        print(exc)
 
 
 
@@ -26,7 +19,7 @@ def get_trace_file(capture):
     # if it is a url
     if capture.startswith("http") and os.file.exists(capture):
         # download the file
-        print(f"downloading the file {capture} to {filepath}")  
+        print(f"[green]Downloading[/green] [italic]{capture}[/italic] to {filepath}")  
         # download the file to the data folder
         r = requests.get(capture, allow_redirects=True)
         open(filepath, 'wb').write(r.content)
@@ -34,7 +27,7 @@ def get_trace_file(capture):
     else:
         # if it is a local file
         if os.path.exists(filepath):
-            print(f"opening the file {filepath}")
+            print(f"[green]Opening[/green] [italic]{filepath}[/italic]")
             return open(filepath, 'rb')
         else:
             print(f"File {capture} does not exist")
@@ -47,53 +40,74 @@ def apply_preprocess(packet, preprocess_functions):
     # TODO: apply the preprocess functions to the packet
     return packet
 
-# read traces from the sources
-for trace in config['traces']:
-    capture = get_trace_file(trace["capture"])
-    start_at = trace.get("start_at", 0)
 
-    # get the preprocess functions
-    preprocess_functions = trace.get("preprocess", [])
+def get_config(config_file):
+    """
+    Read the configuration file
+    """
+    with open(config_file) as stream:
+        try:
+            config = yaml.safe_load(stream)
+            return config
+        except yaml.YAMLError as exc:
+            #print(exc)
+            return None
+
+def get_preprocess_functions(preprocess_functions, preprocess_config):
+    """
+    Return the preprocess functions
+    """
     preprocess_to_apply = []
     for preprocess_function in preprocess_functions:
         try:
-            preprocess_to_apply.append(config['preprocess'][preprocess_function])
+            preprocess_to_apply.append(preprocess_config[preprocess_function])
         except KeyError as e:
             print(f"Preprocess {preprocess_function} is not defined in the configuration")
+    return preprocess_to_apply
 
-    if capture:
-        packets = rdpcap(capture)
-        print(f"Number of packets: {len(packets)}")
+def main(tracefile: str):
+    packet_buffer = []
 
-        #packets.summary()  
-        for packet in packets:
-            # apply the preprocess functions
-            apply_preprocess(packet, preprocess_to_apply)
+    #read configuration from file
+    config = get_config(tracefile)
 
-            # change the timestamp of the packets   
-            packet.time = packet.time + start_at
+    # read traces from the sources
+    for trace in config['traces']:
+        capture = get_trace_file(trace["capture"])
+        start_at = trace.get("start_at", 0)
 
-            # compose the trace
-            packet_buffer.append(packet)
-            #if len(packet_buffer) > packet_buffer_len:
-            #    # save the packets to a file
-            #    wrpcap(config['output_pcap'], packet_buffer, append=True)
-            #    packet_buffer = []
-
-        # save the packets to a file
-        #wrpcap(config['output_pcap'], packet_buffer, append=True)
-        #packet_buffer = []
-
-# re-order the trace
-o=sorted(packet_buffer, key=lambda ts: ts.time)
-wrpcap(config['output_pcap'], o)
-
-
-# print a summary (can we produce a unique ID for a mixture?)   
+        # get the list of the preprocess functions and their configuration
+        preprocess_to_apply = get_preprocess_functions(
+            trace.get("preprocess", []), 
+            config['preprocess'] 
+        )
         
-# compute SHA1 of the trace
-digest = hashlib.sha1(open(config['output_pcap'], 'rb').read()).hexdigest()
-print(f"SHA1 of the trace: {digest}")
+        if capture:
+            packets = rdpcap(capture)
+            print(f"Number of packets: {len(packets)}")
 
+            #packets.summary()  
+            for packet in packets:
+                # apply the preprocess functions
+                apply_preprocess(packet, preprocess_to_apply)
 
+                # change the timestamp of the packets   
+                packet.time = packet.time + start_at
 
+                # compose the trace
+                packet_buffer.append(packet)
+                
+
+    # re-order the trace
+    ordered_packets = sorted(packet_buffer, key=lambda ts: ts.time)
+    wrpcap(config['output_pcap'], ordered_packets)
+
+    # print a summary of the trace with SHA1
+
+    digest = hashlib.sha1(open(config['output_pcap'], 'rb').read()).hexdigest()
+    qr_code_filename = "trace_id.png"
+    print(f"[bold red]Done![/bold red] Describe your trace with the ID: [blue italic]{digest}[/blue italic] or with the QR code in [green italic]{qr_code_filename}[/green italic]")
+    segno.make_qr(digest).save(qr_code_filename, scale=5)
+
+if __name__ == "__main__":
+    typer.run(main)

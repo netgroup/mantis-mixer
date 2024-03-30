@@ -14,8 +14,7 @@ preprocess:
       MAC_GATEWAY: "00:11:22:33:44:66"
 
 traces:
-  - name: sample_trace # for CSV label
-    capture: "capture1.pcap" # file:// or https://
+  - capture: "capture1.pcap" # file:// or https://
     metadata: "capture1_meta.json" # info IP, network, GW, MAC
     start_at: 600 # initial time offset
     preprocess: 
