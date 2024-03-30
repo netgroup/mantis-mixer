@@ -1,5 +1,6 @@
 from scapy.all import *
 import requests
+import hashlib
 import yaml
 
 DATA_FOLDER = 'data'
@@ -13,6 +14,7 @@ with open("conf.yaml") as stream:
         #print(config)
     except yaml.YAMLError as exc:
         print(exc)
+
 
 
 def get_trace_file(capture):
@@ -73,16 +75,25 @@ for trace in config['traces']:
 
             # compose the trace
             packet_buffer.append(packet)
-            if len(packet_buffer) > packet_buffer_len:
-                # save the packets to a file
-                wrpcap('temp.pcap', packet_buffer, append=True)
-                packet_buffer = []
+            #if len(packet_buffer) > packet_buffer_len:
+            #    # save the packets to a file
+            #    wrpcap(config['output_pcap'], packet_buffer, append=True)
+            #    packet_buffer = []
 
         # save the packets to a file
-        wrpcap('temp.pcap', packet_buffer, append=True)
-        packet_buffer = []
+        #wrpcap(config['output_pcap'], packet_buffer, append=True)
+        #packet_buffer = []
 
 # re-order the trace
+o=sorted(packet_buffer, key=lambda ts: ts.time)
+wrpcap(config['output_pcap'], o)
+
 
 # print a summary (can we produce a unique ID for a mixture?)   
+        
+# compute SHA1 of the trace
+digest = hashlib.sha1(open(config['output_pcap'], 'rb').read()).hexdigest()
+print(f"SHA1 of the trace: {digest}")
+
+
 
