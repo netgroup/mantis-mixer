@@ -2,24 +2,24 @@
 output_pcap: output.pcap
 output_label: output.csv
 
+# define parameters for pre-processing functions
 preprocess:
-  name: my_routine1
-  type: substitute
-  params: 
-    - IP_SRC: 10.0.0.1
-      IP_GW: 10.0.0.100
-      MAC_SRC: 01:02:03:04:05:06
-      IP_NET: 10.0.0.0/21
-      APPLICATION: # application level
-        - src: Host: 1.2.3.4
-          dst: Host: 1.2.3.4
+  put_my_ip:
+      type: "change_IP"
+      IP_SRC: "1.2.3.4"
+      IP_GATEWAY: "4.5.6.7"
+  put_my_mac:
+      type: "change_MAC"
+      MAC_SRC: "00:11:22:33:44:55"
+      MAC_GATEWAY: "00:11:22:33:44:66"
+
 traces:
-  - name: sample_trace # for CSV label
-    trace: "pcaps/capture.pcap" # file:// or https://
-    metadata: "pcaps/capture.meta" # info IP, network, GW, MAC
+  - capture: "capture1.pcap" # file:// or https://
+    metadata: "capture1_meta.json" # info IP, network, GW, MAC
     start_at: 600 # initial time offset
     preprocess: 
-      - my_routine1
+      - put_my_ip
+      - put_my_mac
   - name: sample_trace2
-    source: "pcaps/capture2.pcap"
+    capture: "capture2.pcap"
     start_at: 600
