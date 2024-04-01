@@ -1,6 +1,7 @@
 from scapy.all import *
 import pandas as pd
 import argparse
+import logging
 
 #TODO controlla pacc 496 e seccessivi, sono nel log ma non dovrebbero
 
@@ -38,13 +39,22 @@ COLUMNS = ["tstamp",
            "dstport"]
 
 
+logFormatter = logging.Formatter(
+    "%(asctime)s [%(threadName)-12.12s] [%(levelname)-5.5s]  %(message)s")
+rootLogger = logging.getLogger("logger")
+consoleHandler = logging.StreamHandler()
+consoleHandler.setFormatter(logFormatter)
+rootLogger.addHandler(consoleHandler)
+
+
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("-t", metavar="trace_file_path", default=TRACE, help="path to trace file")
     parser.add_argument("-l", metavar="logs_file_path", default=LOGS, help="path to logs file")
     parser.add_argument("-o", metavar="out_file_path", default=OUT_FILE, help="path to out file")
+    parser.add_argument("--debug", action='store_true', help="print debug logs")
     args = parser.parse_args()
-    return args.l, args.t, args.o
+    return args.l, args.t, args.o, args.debug
 
 
 def read_logs(log_file):
@@ -83,7 +93,6 @@ def check_pkt_eq_log(pkt, log, icmp_reply_seq=False):
     # TODO all layers and protocols (IPv6?)
     if log["ip.proto"] == IPPROTO_UDP:
         if UDP in pkt:
-            # print(pkt[UDP].sport)
             return (pkt[UDP].sport == log["srcport"] and
                     pkt[UDP].dport == log["dstport"] and
                     pkt[IP].src == log["ip.src"] and
@@ -105,7 +114,6 @@ def check_pkt_eq_log(pkt, log, icmp_reply_seq=False):
     elif log["ip.proto"] == IPPROTO_ICMP:
         if ICMP in pkt:
             if not icmp_reply_seq:
-                # print("icmp_req")
                 return (pkt[ICMP].type == ECHO_REQ and
                         log["srcport"] == ECHO_REQ and
                         pkt[IP].src == log["ip.src"] and
@@ -113,7 +121,6 @@ def check_pkt_eq_log(pkt, log, icmp_reply_seq=False):
                         pkt[Ether].src == log["eth.src"] and
                         pkt[Ether].dst == log["eth.dst"])
             else:
-                # print("icmp_rep")
                 return (pkt[ICMP].type == ECHO_REP and
                         pkt[ICMP].seq == icmp_reply_seq and
                         pkt[IP].dst == log["ip.src"] and
@@ -139,14 +146,13 @@ def find_pkt(log, trace):
     elif log["direction"] == IN:
         rng = range(start_idx, 0, -1)
     else:
-        print(f"direction unknown: {log['direction']}")
+        rootLogger.error(f"direction unknown: {log['direction']}")
         return -1
     # loop over trace
     for idx in rng:
-        # print(f"pkt #{idx} - log time: {log['tstamp']}, pkt time: {trace[idx].time}")
         # end search if delay is greater than MARGIN (100 ms)
         if abs(trace[idx].time - log["tstamp"]) > MARGIN:
-            print(f"[WARN] delay margin exceeded, log: {log['tstamp']}, cur pkt in trace: {trace[idx].time}")
+            rootLogger.warning(f"delay margin exceeded, log: {log['tstamp']}, cur pkt in trace: {trace[idx].time}")
             return -1
         if check_pkt_eq_log(trace[idx], log):
             return idx
@@ -215,13 +221,13 @@ def find_tcp(log, trace):
     pkt_idx_list = list()
     for idx in range(first_pkt_idx, len(trace)):
         if compare_tcp_conn(trace[idx], conn):
-            print(f"found: pkt #{idx}")
+            rootLogger.debug(f"found: pkt #{idx}")
             pkt_idx_list.append(idx)
             # add to output list
             pkt_list_out.append(trace[idx])
     # start removing from the last one, to not break the index
     for idx in reversed(pkt_idx_list):
-        print(f"elim #{idx}")
+        rootLogger.debug(f"elim #{idx}")
         trace.pop(idx)
     
     tcp_conn_list.append(conn)
@@ -233,7 +239,7 @@ def find_udp(log, trace):
     if idx < 0:
         # not found
         return
-    print(f"found, pkt #{idx}")
+    rootLogger.debug(f"found, pkt #{idx}")
     # when found, remove from input trace and add to output trace
     pkt_list_out.append(trace.pop(idx))
 
@@ -243,7 +249,7 @@ def find_ip_generic(log, trace):
     if idx < 0:
         # not found
         return
-    print(f"found, pkt #{idx}")
+    rootLogger.debug(f"found, pkt #{idx}")
     # when found, remove from input trace and add to output trace
     pkt_list_out.append(trace.pop(idx))
 
@@ -256,13 +262,13 @@ def find_icmp(log, trace):
     '''
     # echo request appears to have source port 8, like the type
     if log["srcport"] != ECHO_REQ:
-        print(f"This packet does not seem like an echo request, other types are not implemented yet\n{log}")
+        rootLogger.warning(f"This packet does not seem like an echo request, other types are not implemented yet\n{log}")
         return
     echo_req_idx = find_pkt(log, trace)
     if echo_req_idx < 0:
         # not found
         return
-    print(f"found, pkt #{echo_req_idx}")
+    rootLogger.debug(f"found, pkt #{echo_req_idx}")
     icmp_reply_seq = trace[echo_req_idx][ICMP].seq
     # when found, remove from input trace and add to output trace
     pkt_list_out.append(trace.pop(echo_req_idx))
@@ -270,40 +276,43 @@ def find_icmp(log, trace):
     echo_rep_idx_list = list()
     for idx in range(echo_req_idx, len(trace)):
         if check_pkt_eq_log(trace[idx], log, icmp_reply_seq=icmp_reply_seq):
-            print(f"reply found, pkt #{idx}")
+            rootLogger.debug(f"reply found, pkt #{idx}")
             echo_rep_idx_list.append(idx)
             # add to output list
             pkt_list_out.append(trace[idx])
 
     if len(echo_rep_idx_list) == 0:
-        print(f"no reply found for echo request")
+        rootLogger.info(f"no reply found for echo request")
         return
     # start removing from the last one, to not break the index
     for idx in reversed(echo_rep_idx_list):
-        print(f"elim #{idx}")
+        rootLogger.debug(f"elim #{idx}")
         trace.pop(idx)
 
 
-def parse_pcap(logs_file, trace_file, out_file):
+def parse_pcap(logs_file, trace_file, out_file, dbg=False):
+    if dbg:
+        rootLogger.setLevel(logging.DEBUG)
+    else:
+        rootLogger.setLevel(logging.INFO)
     logs = read_logs(logs_file)
     trace = read_trace(trace_file)
     for _, log in logs.iterrows():
         if log["eth.type"] == ETH_P_IP:
-            # print("IPv4 packet")
             if log["ip.proto"] == IPPROTO_TCP:
-                print("TCP packet")
+                rootLogger.debug("TCP packet")
                 find_tcp(log, trace)
             elif log["ip.proto"] == IPPROTO_UDP:
-                print("UDP packet")
+                rootLogger.debug("UDP packet")
                 find_udp(log, trace)
             elif log["ip.proto"] == IPPROTO_ICMP:
-                print("ICMP packet")
+                rootLogger.debug("ICMP packet")
                 find_icmp(log, trace)
             else:
-                print(f"generic packet: ip.proto = {log['ip.proto']}")
+                rootLogger.debug(f"generic packet: ip.proto = {log['ip.proto']}")
                 find_ip_generic(log, trace)
         else:
-            print(f"eth.type = {log['eth.type']}, not implemented yet!")
+            rootLogger.info(f"eth.type = {log['eth.type']}, not implemented yet!")
             # TODO IPv6, ARP?
             continue
     # sort pkt list by timestamp and make scapy pkt list
@@ -313,5 +322,5 @@ def parse_pcap(logs_file, trace_file, out_file):
 
 
 if __name__ == "__main__":
-    logs_file, trace_file, out_file = parse_args()
-    parse_pcap(logs_file, trace_file, out_file)
+    logs_file, trace_file, out_file, dbg = parse_args()
+    parse_pcap(logs_file, trace_file, out_file, dbg)
