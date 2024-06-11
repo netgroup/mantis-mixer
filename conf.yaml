@@ -16,8 +16,8 @@ preprocess:
 traces:
   - capture: "capture1.pcap" # file:// or https://
     metadata: "capture1_meta.json" # info IP, network, GW, MAC
-    start_at: 600 # initial time offset
-    preprocess: 
+    start_at: 9 # initial time offset
+    preprocess: # apply some pre-processing to the trace
       - put_my_ip
       - put_my_mac
   - name: sample_trace2

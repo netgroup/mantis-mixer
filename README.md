@@ -1,5 +1,5 @@
 # Mescal - Malware Trace Cretor 
-This program will create a labelled 
+This program will create a labelled dataset mixing different labelled network traces.
 
 ## Install
 
@@ -15,7 +15,7 @@ $ pip install -r requirements.txt
 $ python main.py conf.yaml
 ```
 
-Where conf.yaml is a configuration file contianing the details of the traces to be mixed.
+Where 'conf.yaml' is a configuration file contianing the details of the traces to be mixed.
 Input data can be placed in the `data` folder. 
 Output data will be generated according to the configuration setup.
 
