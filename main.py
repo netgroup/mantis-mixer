@@ -3,11 +3,23 @@ from scapy.all import *
 import requests
 import hashlib
 import yaml
+import json
 import segno
 from rich import print
+from rich.console import Console
+from rich.table import Table
+
 
 DATA_FOLDER = 'data'
 
+def print_summary(data):
+    table = Table(title="Summary")
+    table.add_column("Trace", justify="right", style="cyan", no_wrap=True)
+    #table.add_column("packets", style="magenta")
+    table.add_column("packets", justify="right", style="green")
+
+    console = Console()
+    console.print(table)
 
 
 def get_trace_file(capture):
@@ -65,42 +77,59 @@ def get_preprocess_functions(preprocess_functions, preprocess_config):
             print(f"Preprocess {preprocess_function} is not defined in the configuration")
     return preprocess_to_apply
 
+def get_label_for_trace(config, metadata):
+    """
+    Return the label associated with the trace 
+    """
+    if config.has_key("label"):
+        # if labels is given expliclity in the config, take that name
+        return config['label']
+    elif metadata.has_key("name"):
+        # take it from the metadata file
+        return metadata['name']
+    else:
+        # take it from the filename
+        filename, _ = os.path.splitext(config["capture"])
+        return filename
+
+
 def main(tracefile: str):
-    packet_buffer = []
+    buffer = []
 
     #read configuration from file
     config = get_config(tracefile)
 
     # read traces from the sources
-    for trace in config['traces']:
-        capture = get_trace_file(trace["capture"])
-        start_at = trace.get("start_at", 0)
+    for trace_config in config['traces']:
+        capture = get_trace_file(trace_config["capture"])
+        metadata = json.loads(trace_config["metadata"]) if config.has_key("metadata") else {}
+        label = get_label_for_trace(trace_config, metadata)
+        start_at = trace_config.get("start_at", 0)
 
         # get the list of the preprocess functions and their configuration
         preprocess_to_apply = get_preprocess_functions(
-            trace.get("preprocess", []), 
+            trace_config.get("preprocess", []), 
             config['preprocess'] 
         )
-        
-        if capture:
-            packets = rdpcap(capture)
-            print(f"Number of packets: {len(packets)}")
+    
+        packets = rdpcap(capture)
+        print(f"Number of packets: {len(packets)}")
 
-            #packets.summary()  
-            for packet in packets:
-                # apply the preprocess functions
-                apply_preprocess(packet, preprocess_to_apply)
+        #packets.summary()  
+        for packet in packets:
+            # apply the preprocess functions
+            apply_preprocess(packet, preprocess_to_apply)
 
-                # change the timestamp of the packets   
-                packet.time = packet.time + start_at
+            # change the timestamp of the packets   
+            packet.time = packet.time + start_at
 
-                # compose the trace
-                packet_buffer.append(packet)
+            # compose the trace
+            buffer.append( (packet, label) )
                 
-
+    # all the traces have been mixed in the buffer
     # re-order the trace
-    ordered_packets = sorted(packet_buffer, key=lambda ts: ts.time)
-    wrpcap(config['output_pcap'], ordered_packets)
+    ordered_packets = sorted(buffer, key=lambda d: d[0].time)
+    wrpcap(config['output_pcap'], lambda d: d[0])
 
     # print a summary of the trace with SHA1
 
@@ -108,6 +137,8 @@ def main(tracefile: str):
     qr_code_filename = "trace_id.png"
     print(f"[bold red]Done![/bold red] Describe your trace with the ID: [blue italic]{digest}[/blue italic] or with the QR code in [green italic]{qr_code_filename}[/green italic]")
     segno.make_qr(digest).save(qr_code_filename, scale=5)
+
+        
 
 if __name__ == "__main__":
     typer.run(main)
