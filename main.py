@@ -4,13 +4,24 @@ import requests
 import hashlib
 import yaml
 import json
+import random
 import segno
 from rich import print
 from rich.console import Console
 from rich.table import Table
+from typing_extensions import Annotated
+from typing import Optional
+from rich.progress import track
+import os
+import time
+from beaupy import confirm, prompt, select, select_multiple
+from beaupy.spinners import *
+from rich.console import Console
 
 
 DATA_FOLDER = 'data'
+
+console = Console()
 
 def print_summary(data):
     table = Table(title="Summary")
@@ -93,7 +104,117 @@ def get_label_for_trace(config, metadata):
         return filename
 
 
-def main(tracefile: str):
+def load_repo_descriptors():
+    """
+    Load the descriptors of the repositories
+    """
+    repo_data = {}
+    with open("repositories.txt") as repos:
+        print("Downloading the repository descriptor")
+        for repo_url in track(repos.readlines(), description="Processing..."):
+            print(repo_url)
+            # download the file 
+            
+            r = requests.get(repo_url, allow_redirects=True)
+            # get the yaml
+            try:
+                repo_config = yaml.safe_load(r.text)
+                for repo in repo_config:
+                    if not repo['trace_uri'].startswith("http"):
+                        # add the base url
+                        repo['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + repo['trace_uri']
+
+                repo_data[repo_url] = repo_config
+                #print(repo_config)  
+            except yaml.YAMLError as exc:
+                print(exc)
+                return None
+    return repo_data
+
+
+def create_conf_file():
+    """
+    Create a configuration file
+    """
+    repo_data = load_repo_descriptors()
+    max_delay = 0
+    victim_ip = None
+    victim_mac = None
+    gateway_ip = None
+    gateway_mac = None
+
+    if confirm("Do you want to delay the traces?"):
+        max_delay = prompt("Enter the maximum delay in seconds", target_type=int)
+    if confirm("Do you want to change IP and MAC addresses?"):
+        victim_ip = prompt("Enter the victim IP address")
+        victim_mac = prompt("Enter the victim MAC address")
+        gateway_ip = prompt("Enter the gateway IP address")
+        gateway_mac = prompt("Enter the gateway MAC address")
+
+
+    conf_file_name = "config.yaml"
+    traces = []
+    for repo_url, repo_config in repo_data.items():
+        console.print(f"Select the traces from the repository {repo_url}")
+        # Choose one item from a list
+        items = select_multiple(repo_config, lambda repo: repo['trace_name'], pagination=True, page_size=30, cursor_style="red")
+        traces.extend(items)
+    config_data = {
+        "output_pcap": "output.pcap",
+        "output_label": "output.csv",
+        "preprocess": [],
+        "traces": [],
+    }
+
+    print(traces)
+    for trace in traces:
+        d = {
+            "name": trace["trace_name"],
+            "uri": trace["trace_uri"],
+            "start_at": random.randint(0, max_delay),
+            "preprocess": {}
+        }
+        if victim_ip:
+            d["preprocess"] = {
+                "change_ip": {
+                    "type": "change_IP",
+                    "infected_ip": victim_ip,
+                    "gateway_ip": gateway_ip,
+                },
+                "change_mac": {
+                    "type": "change_MAC",
+                    "infected_mac": victim_mac,
+                    "gateway_mac": gateway_mac,
+                }               
+            }
+        config_data["traces"].append(d)
+    # write the configuration file
+    with open(conf_file_name, "w") as f:
+        yaml.dump(config_data, f)   
+    console.print(f"{conf_file_name} has been created")
+    return config_data
+
+
+
+def compose_trace(conf_file): 
+    """
+    Compose a trace from the configuration file
+    """
+    pass
+
+def main(
+        conf_file: Annotated[Optional[str], typer.Argument()] = None
+):
+    
+    if conf_file:
+        # create a trace file
+        compose_trace(conf_file)
+    else:
+        # create a configuration file
+        create_conf_file()
+
+
+    return 
     buffer = []
 
     #read configuration from file
