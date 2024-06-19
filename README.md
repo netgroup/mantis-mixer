@@ -1,6 +1,5 @@
-# Mescal - Malware Trace Cretor 
-This program will create a labelled dataset mixing different labelled network traces.
-
+# Mescal - Labelled Network Trace Mixer 
+This program will create a labelled network dataset (pcap + csv) mixing different network traces.
 
 ## Install
 
