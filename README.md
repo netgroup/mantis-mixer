@@ -1,5 +1,6 @@
 # Mescal - Labelled Network Trace Mixer 
 This program will create a labelled network dataset (pcap + csv) mixing different network traces.
+The labels will identify the malicious packets (originated from malwares) and the legitimate packets (background traffic).
 
 ## Install
 
@@ -10,36 +11,37 @@ $ pip install -r requirements.txt
 ```
 
 ## Usage
-The program operates in two modes of operation.
+The trace-mixer program has two modes of operations:
 
-#### Creation of the configuration file
+- Setup of the configuration file
+- Creation of the trace
 
-If it is launched without parameters then it will present the user with a screen for creating a configuration file.
-The configuration file contains the blueprint of the track that will be created.
+#### Setup of the configuration file
+
+If the trace-mixer main program is launched without parameters, it will show an interface for creating a configuration file (by default config.yml).
+The configuration file contains the blueprint of the traces that will be created.
 The user will be able to choose: 
  - which traces to include from those in the repositories indicated in 'repositories.txt'
- - whether and by how much to delay the tracks during the composition of the final track
- - whether to pre-process the packets by going to modify IP and MAC addresses of the infected machine and the Internet gateway
+ - whether and by how much to delay the traces during the composition of the final trace
+ - whether to pre-process the packets changing the IP and MAC addresses of the infected machine and of the Internet gateway
 
 ```shell
 $ python main.py
 ```
 
 #### Creation of the trace
-The second mode, on the other hand, involves creating the network trace with its label file in the `output` directory. 
-Output data will be generated according to the configuration setup. The program will have to be launched by passing the previously created trace as a parameter.
+
+If the trace-mixer main program is launched with a configuration file, it creates the network trace with its label file in the `output` directory. 
+Output data will be generated according to the configuration setup. The program will be launched using the previously created configuration file as a parameter.
 
 ```shell
 $ python main.py config.yaml
 ```
 
-
-
 ## Details
 The configuration is passed is a YAML file with the following structure.
-There is no need to create it manually since this program, if executed without any parameters, generates a valid config file.
+Note that there is no need to create it manually since the main program, if executed without any parameters, generates a valid config file.
 However the file can be edited manually for a better control.
-
 
 ```yaml
 output_label: output/output.csv
