@@ -17,7 +17,7 @@ The trace-mixer program has two modes of operations:
 - Setup of the configuration file
 - Creation of the trace
 
-#### Setup of the configuration file
+### Setup of the configuration file
 
 If the trace-mixer main program is launched without parameters, it will show an interface for creating a configuration file (by default config.yml).
 The configuration file contains the blueprint of the traces that will be created.
@@ -30,7 +30,7 @@ The user will be able to choose:
 $ python main.py
 ```
 
-#### Creation of the trace
+### Creation of the trace
 
 If the trace-mixer main program is launched with a configuration file, it creates the network trace with its label file in the `output` directory. 
 Output data will be generated according to the configuration setup. The program will be launched using the previously created configuration file as a parameter.
