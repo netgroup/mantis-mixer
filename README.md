@@ -1,7 +1,7 @@
 # Mescal - Labelled Network Trace Mixer 
 This program will create a labelled network dataset (pcap + csv) mixing different network traces.
 
-The labels will identify the malicious packets (originated from malwares) and the legitimate packets (background traffic).
+The labels will identify the malicious packets (originated by malware) and the legitimate packets (background traffic).
 
 ## Install
 
