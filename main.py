@@ -59,11 +59,33 @@ def get_trace_file(uri):
         print(f"Unknown resource location {uri}")
         return None
         
-def apply_preprocess(packet, preprocess_config):
+def apply_preprocess(packet, meta, preprocess_config):
     """
     Apply the preprocess functions to the packet
+    Receive the packet, meta information about the trace and the preprocess configuration
     """
-    # TODO: apply the preprocess functions to the packet
+    def change_IP(packet, old_ip, new_ip):
+        if packet.haslayer(IP):
+            if packet[IP].src == old_ip:
+                packet[IP].src = new_ip
+            if packet[IP].dst == old_ip:
+                packet[IP].dst = new_ip
+        return packet
+    def change_MAC(packet, old_mac, new_mac):
+        if packet.haslayer(Ether):
+            if packet[Ether].src == old_mac:
+                packet[Ether].src = new_mac
+            if packet[Ether].dst == old_mac:
+                packet[Ether].dst = new_mac
+        return packet
+
+    for key, value in preprocess_config.items():
+        if key == "change_ip":
+            packet = change_IP(packet, meta["infected_ip_address"], value["infected_ip_address"])
+            packet = change_IP(packet, meta["gateway_ip_address"], value["gateway_ip_address"])
+        elif key == "change_mac":   
+            packet = change_MAC(packet, meta["infected_mac_address"], value["infected_mac_address"])
+            packet = change_MAC(packet, meta["gateway_mac_address"], value["gateway_mac_address"])
     return packet
 
 
@@ -147,19 +169,23 @@ def create_conf_file():
             "name": trace["trace_name"],
             "uri": trace["trace_uri"],
             "start_at": random.randint(0, max_delay),
+            "meta": {
+                "infected_mac_address": trace["infected_mac_address"],
+                "infected_ip_address": trace["infected_ip_address"],
+                "gateway_mac_address": trace["gateway_mac_address"],
+                "gateway_ip_address": trace["gateway_ip_address"],
+            },
             "preprocess": {}
         }
         if victim_ip:
             d["preprocess"] = {
                 "change_ip": {
-                    "type": "change_IP",
-                    "infected_ip": victim_ip,
-                    "gateway_ip": gateway_ip,
+                    "infected_ip_address": victim_ip,
+                    "gateway_ip_address": gateway_ip,
                 },
                 "change_mac": {
-                    "type": "change_MAC",
-                    "infected_mac": victim_mac,
-                    "gateway_mac": gateway_mac,
+                    "infected_mac_address": victim_mac,
+                    "gateway_mac_address": gateway_mac,
                 }               
             }
         config_data["traces"].append(d)
@@ -167,6 +193,8 @@ def create_conf_file():
     with open(conf_file_name, "w") as f:
         yaml.dump(config_data, f)   
     console.print(f"{conf_file_name} has been created")
+    console.print(f"Now launch: python main.py {conf_file_name}")
+
     return config_data
             
 
@@ -183,17 +211,17 @@ def compose_trace(conf_file):
         capture_file = get_trace_file(trace_config['uri'])
         start_at = trace_config.get("start_at", 0)
         label = trace_config.get("name", "unknown")
+        meta =  trace_config.get("meta", {})
 
         # get the list of the preprocess functions and their configuration
-        preprocesses_to_apply = trace_config.get("preprocess", [])
+        preprocesses_config = trace_config.get("preprocess", [])
 
         packets = rdpcap(capture_file)
         print(f"Number of packets read: {len(packets)}")
 
-        for packet in packets:
+        for packet in track(packets, description=f"Processing packets..."):
             # apply the preprocess functions
-            for preprocess_config in preprocesses_to_apply:
-                apply_preprocess(packet, preprocess_config)
+            apply_preprocess(packet, meta, preprocesses_config)
             # change the timestamp of the packets   
             packet.time = packet.time + start_at
             # compose the trace
@@ -214,12 +242,13 @@ def compose_trace(conf_file):
             f.write(f"{label}\n")
 
     # print a summary of the trace with SHA1
+    print(f"[bold red]➤[/bold red] Network trace created in {output_pcap}")
+    print(f"[bold red]➤[/bold red] Label available in {output_label}")
 
     digest = hashlib.sha1(open(output_pcap, 'rb').read()).hexdigest()
     qr_code_filename = os.path.join(OUTPUT_FOLDER, "trace_id.png")
     print(f"[bold red]Done![/bold red] Describe your trace with the ID: [blue italic]{digest}[/blue italic] or with the QR code in [green italic]{qr_code_filename}[/green italic]")
     segno.make_qr(digest).save(qr_code_filename, scale=5)
-
 
 
 def main(
@@ -232,8 +261,6 @@ def main(
     else:
         # create a configuration file
         create_conf_file()
-
-
 
         
 
