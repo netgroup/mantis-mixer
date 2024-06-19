@@ -27,7 +27,7 @@ The user will be able to choose:
  - whether to pre-process the packets changing the IP and MAC addresses of the infected machine and of the Internet gateway
 
 ```shell
-$ python main.py
+$ python3 main.py
 ```
 
 ### Creation of the trace
@@ -36,7 +36,7 @@ If the trace-mixer main program is launched with a configuration file, it create
 Output data will be generated according to the configuration setup. The program will be launched using the previously created configuration file as a parameter.
 
 ```shell
-$ python main.py config.yaml
+$ python3 main.py config.yaml
 ```
 
 ## Details
