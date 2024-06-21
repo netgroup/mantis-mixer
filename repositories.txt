@@ -1,1 +1,1 @@
-https://raw.githubusercontent.com/netgroup/virussign_traces/main/repository_vs2024.06.09.yaml
+https://raw.githubusercontent.com/netgroup/virussign-traces/main/repository_vs2024.06.09.yaml

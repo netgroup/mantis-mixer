@@ -7,3 +7,4 @@ requests==2.31.0
 PyYAML==6.0.1
 segno==1.6.1
 beaupy==3.8.2
+ipaddress==1.0.23
