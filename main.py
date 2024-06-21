@@ -1,6 +1,7 @@
 import typer
 from scapy.all import *
 import requests
+import ipaddress
 import hashlib
 import yaml
 import json
@@ -8,6 +9,7 @@ import random
 import segno
 from rich import print
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table
 from typing_extensions import Annotated
 from typing import Optional
@@ -117,7 +119,8 @@ def load_repo_descriptors():
             # get the yaml
             try:
                 repo_config = yaml.safe_load(r.text)
-                for repo in repo_config:
+                print(r.text)
+                for repo in repo_config['traces']:
                     if not repo['trace_uri'].startswith("http"):
                         # add the base url
                         repo['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + repo['trace_uri']
@@ -141,25 +144,54 @@ def create_conf_file():
     gateway_ip = None
     gateway_mac = None
 
-    if confirm("Do you want to delay the traces?"):
+    
+
+    def get_ip_address(msg):
+        is_valid = False
+        while not is_valid:
+            address = prompt(msg)
+            try:
+                ipaddress.ip_address(address)
+                is_valid = True
+            except ValueError:
+                is_valid = False
+        return address
+
+
+    def get_mac_address(msg):
+        """Check if the MAC address is valid"""
+        is_valid = False
+        while not is_valid:
+            address = prompt(msg)
+            if len(address) == 17 and address.count(":") == 5:
+                is_valid = True
+            else:
+                is_valid = False
+        return address
+    
+        
+
+    if confirm("Do you want the traces to start after a random time?"):
+        console.print("Each trace will start after a random time between 0 and the maximum delay in seconds.")
         max_delay = prompt("Enter the maximum delay in seconds", target_type=int)
-    if confirm("Do you want to change IP and MAC addresses?"):
-        victim_ip = prompt("Enter the victim IP address")
-        victim_mac = prompt("Enter the victim MAC address")
-        gateway_ip = prompt("Enter the gateway IP address")
-        gateway_mac = prompt("Enter the gateway MAC address")
+    if confirm("Do you want to change IP and MAC addresses of the packets of the traces?"):
+        victim_ip = get_ip_address("Enter the victim IP address")
+        victim_mac = get_mac_address("Enter the victim MAC address")
+        gateway_ip = get_ip_address("Enter the gateway IP address")
+        gateway_mac = get_mac_address("Enter the gateway MAC address")
 
 
     conf_file_name = "config.yaml"
     traces = []
     for repo_url, repo_config in repo_data.items():
-        console.print(f"Select the traces from the repository {repo_url}")
+        console.print(Panel(f"Select the traces from the repository [italic]{repo_config['description']}[/italic]"))
         # Choose one item from a list
-        items = select_multiple(repo_config, lambda repo: repo['trace_name'], pagination=True, page_size=30, cursor_style="red")
+        items = select_multiple(repo_config['traces'], lambda repo: repo['trace_name'], pagination=True, page_size=12, cursor_style="red")
         traces.extend(items)
     config_data = {
         "output_pcap": f"{OUTPUT_FOLDER}/output.pcap",
         "output_label": f"{OUTPUT_FOLDER}/output.csv",
+        "version": 1.0,
         "traces": [],
     }
 
@@ -193,7 +225,8 @@ def create_conf_file():
     with open(conf_file_name, "w") as f:
         yaml.dump(config_data, f)   
     console.print(f"{conf_file_name} has been created")
-    console.print(f"Now launch: python main.py {conf_file_name}")
+
+    console.print(Panel(f"Now launch: [red]python main.py {conf_file_name}[/red]"))
 
     return config_data
             
@@ -223,6 +256,8 @@ def compose_trace(conf_file):
             # apply the preprocess functions
             apply_preprocess(packet, meta, preprocesses_config)
             # change the timestamp of the packets   
+            # TODO tutti i tempi devono essere relativi al primo pacchetto
+            # set starting date as epoch time or now
             packet.time = packet.time + start_at
             # compose the trace
             output_buffer.append( (packet, label) )
@@ -242,12 +277,15 @@ def compose_trace(conf_file):
             f.write(f"{label}\n")
 
     # print a summary of the trace with SHA1
-    print(f"[bold red]➤[/bold red] Network trace created in {output_pcap}")
-    print(f"[bold red]➤[/bold red] Label available in {output_label}")
+    print(Panel(f"[bold red]➤[/bold red] Network trace created in {output_pcap}\n[bold red]➤[/bold red] Label available in {output_label}", title="Your trace is [bold red]done![/bold red]", subtitle="Thank you"))
+
+
+    #print(Panel(f"[bold red]➤[/bold red] Network trace created in {output_pcap}") )
+    #print(f"[bold red]➤[/bold red] Label available in {output_label}")
 
     digest = hashlib.sha1(open(output_pcap, 'rb').read()).hexdigest()
     qr_code_filename = os.path.join(OUTPUT_FOLDER, "trace_id.png")
-    print(f"[bold red]Done![/bold red] Describe your trace with the ID: [blue italic]{digest}[/blue italic] or with the QR code in [green italic]{qr_code_filename}[/green italic]")
+    print(f"Describe your trace with the ID: [blue italic]{digest}[/blue italic] or with the QR code in [green italic]{qr_code_filename}[/green italic]")
     segno.make_qr(digest).save(qr_code_filename, scale=5)
 
 
