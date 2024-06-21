@@ -119,7 +119,9 @@ def load_repo_descriptors():
             # get the yaml
             try:
                 repo_config = yaml.safe_load(r.text)
-                print(r.text)
+                #print(r.text)
+                print(f"{repo_config['title']}: {repo_config['description']}")
+                    
                 for repo in repo_config['traces']:
                     if not repo['trace_uri'].startswith("http"):
                         # add the base url
@@ -184,7 +186,7 @@ def create_conf_file():
     conf_file_name = "config.yaml"
     traces = []
     for repo_url, repo_config in repo_data.items():
-        console.print(Panel(f"Select the traces from the repository [italic]{repo_config['description']}[/italic]"))
+        console.print(Panel(f"Select the traces from the repository [italic]{repo_config['title']}[/italic]"))
         # Choose one item from a list
         items = select_multiple(repo_config['traces'], lambda repo: repo['trace_name'], pagination=True, page_size=12, cursor_style="red")
         traces.extend(items)
@@ -195,7 +197,6 @@ def create_conf_file():
         "traces": [],
     }
 
-    print(traces)
     for trace in traces:
         d = {
             "name": trace["trace_name"],
