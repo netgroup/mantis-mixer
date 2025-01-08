@@ -119,10 +119,7 @@ def load_repo_descriptors():
             # get the yaml
             try:
                 repo_config = yaml.safe_load(r.text)
-                #print(r.text)
-                print(f"{repo_config['title']}: {repo_config['description']}")
-                    
-                for repo in repo_config['traces']:
+                for repo in repo_config:
                     if not repo['trace_uri'].startswith("http"):
                         # add the base url
                         repo['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + repo['trace_uri']
@@ -186,9 +183,9 @@ def create_conf_file():
     conf_file_name = "config.yaml"
     traces = []
     for repo_url, repo_config in repo_data.items():
-        console.print(Panel(f"Select the traces from the repository [italic]{repo_config['title']}[/italic]"))
+        console.print(Panel(f"Select the traces from the repository [italic]{repo_config}[/italic]"))
         # Choose one item from a list
-        items = select_multiple(repo_config['traces'], lambda repo: repo['trace_name'], pagination=True, page_size=12, cursor_style="red")
+        items = select_multiple(repo_config, lambda repo: repo['trace_name'], pagination=True, page_size=12, cursor_style="red")
         traces.extend(items)
     config_data = {
         "output_pcap": f"{OUTPUT_FOLDER}/output.pcap",
