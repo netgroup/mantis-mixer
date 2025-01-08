@@ -1,6 +1,6 @@
 .DS_Store
 *.pyc
 .venv
-downloads/*
+download/*
 output/*
 *.yaml
