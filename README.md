@@ -1,4 +1,4 @@
-# Mescal - Labelled Network Trace Mixer 
+# MANTIS - Labelled Network Trace Mixer 
 This program will create a labelled network dataset (pcap + csv) mixing different network traces.
 
 ## Install
