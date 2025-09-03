@@ -115,16 +115,15 @@ def load_repo_descriptors():
             print(repo_url)
             # download the file 
             
-            r = requests.get(repo_url, allow_redirects=True)
+            r = requests.get(repo_url.strip(), allow_redirects=True)
             # get the yaml
             try:
                 repo_config = yaml.safe_load(r.text)
-                for repo in repo_config:
-                    if not repo['trace_uri'].startswith("http"):
+                for trace in repo_config['traces']:
+                    if not trace['trace_uri'].startswith("http"):
                         # add the base url
-                        repo['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + repo['trace_uri']
-
-                repo_data[repo_url] = repo_config
+                        trace['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + trace['trace_uri']
+                        # print(f"Updated trace URI: {trace['trace_uri']}")
                 #print(repo_config)  
             except yaml.YAMLError as exc:
                 print(exc)
