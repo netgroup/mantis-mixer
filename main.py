@@ -247,15 +247,14 @@ def compose_trace(conf_file):
         preprocesses_config = trace_config.get("preprocess", [])
 
         packets = rdpcap(capture_file)
+        first_packet_time = packets[0].time if packets else 0
         print(f"Number of packets read: {len(packets)}")
 
         for packet in track(packets, description=f"Processing packets..."):
             # apply the preprocess functions
             apply_preprocess(packet, meta, preprocesses_config)
             # change the timestamp of the packets   
-            # TODO tutti i tempi devono essere relativi al primo pacchetto
-            # set starting date as epoch time or now
-            packet.time = packet.time + start_at
+            packet.time = packet.time + start_at - first_packet_time
             # compose the trace
             output_buffer.append( (packet, label) )
 
