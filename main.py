@@ -124,7 +124,8 @@ def load_repo_descriptors():
                         # add the base url
                         trace['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + trace['trace_uri']
                         # print(f"Updated trace URI: {trace['trace_uri']}")
-                #print(repo_config)  
+                #print(repo_config)
+                repo_data[repo_url] = repo_config['traces']
             except yaml.YAMLError as exc:
                 print(exc)
                 return None
