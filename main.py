@@ -1,5 +1,5 @@
 import typer
-from scapy.all import *
+from scapy.all import rdpcap, wrpcap, IP, IPv6, TCP, UDP, Ether
 import requests
 import ipaddress
 import hashlib
@@ -12,7 +12,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from typing_extensions import Annotated
-from typing import Optional
+from typing import Optional, Dict, List, Any
 from rich.progress import track
 import os
 import time
@@ -26,193 +26,317 @@ OUTPUT_FOLDER = 'output'
 
 console = Console()
 
-def print_summary(data):
-    table = Table(title="Summary")
-    table.add_column("Trace", justify="right", style="cyan", no_wrap=True)
-    #table.add_column("packets", style="magenta")
-    table.add_column("packets", justify="right", style="green")
 
-    console = Console()
+def print_summary(ordered_packets_with_labels: List[tuple]):
+    """
+    Print a simple summary table: packet counts by label and total packets.
+    """
+    counts: Dict[str, int] = {}
+    for _, label in ordered_packets_with_labels:
+        counts[label] = counts.get(label, 0) + 1
+
+    table = Table(title="Summary")
+    table.add_column("Trace", justify="left", style="cyan", no_wrap=True)
+    table.add_column("Packets", justify="right", style="green")
+
+    total = 0
+    for label, cnt in sorted(counts.items(), key=lambda x: x[0].lower()):
+        table.add_row(label, str(cnt))
+        total += cnt
+    table.add_row("[bold]TOTAL[/bold]", f"[bold]{total}[/bold]")
+
     console.print(table)
 
 
-def get_trace_file(uri):
+def get_trace_file(uri: str) -> Optional[str]:
     """
-    Return the file of the trace.
-    Download from the URL if it is a URL, otherwise return the opened file
+    Return a local file path for the given trace.
+    If uri is HTTP(S), download it once into DOWNLOAD_FOLDER.
+    If it is already a local path, return it if it exists.
     """
-    # create a folder if not exists
-    if not os.path.exists(DOWNLOAD_FOLDER):
-        os.makedirs(DOWNLOAD_FOLDER)
-    filename = uri.split('/')[-1]
-    filepath = os.path.join(DOWNLOAD_FOLDER, filename)
-    if os.path.exists(filepath):
+    os.makedirs(DOWNLOAD_FOLDER, exist_ok=True)
+
+    # Remote URL
+    if uri.startswith("http"):
+        filename = uri.split('/')[-1] or "trace.pcap"
+        filepath = os.path.join(DOWNLOAD_FOLDER, filename)
+        if os.path.exists(filepath):
             print(f"[green]Opening[/green] [italic]{filepath}[/italic]")
-            return open(filepath, 'rb')
-    elif uri.startswith("http"):
-        # download the file
-        print(f"[green]Downloading[/green] [italic]{uri}[/italic] to {filepath}")  
-        # download the file to the data folder
-        r = requests.get(uri, allow_redirects=True)
-        with open(filepath, 'wb') as f:
-            f.write(r.content)
-        return open(filepath, 'rb')
-    else:
-        print(f"Unknown resource location {uri}")
-        return None
-        
-def apply_preprocess(packet, meta, preprocess_config):
+            return filepath
+        try:
+            print(f"[green]Downloading[/green] [italic]{uri}[/italic] to {filepath}")
+            r = requests.get(uri, allow_redirects=True, timeout=30)
+            r.raise_for_status()
+            with open(filepath, 'wb') as f:
+                f.write(r.content)
+            return filepath
+        except Exception as e:
+            print(f"[red]Download failed[/red] for {uri}: {e}")
+            return None
+
+    # Local file path
+    if os.path.exists(uri):
+        print(f"[green]Opening[/green] [italic]{uri}[/italic]")
+        return uri
+
+    print(f"[red]Unknown resource location[/red] {uri}")
+    return None
+
+
+def apply_preprocess(packet, meta: Dict[str, Any], preprocess_config: Dict[str, Any]):
     """
-    Apply the preprocess functions to the packet
-    Receive the packet, meta information about the trace and the preprocess configuration
+    Apply preprocess functions to the packet based on config.
+    Supports change_ip and change_mac for both IPv4 and IPv6.
+    Recomputes checksums after edits.
     """
-    def change_IP(packet, old_ip, new_ip):
-        if packet.haslayer(IP):
-            if packet[IP].src == old_ip:
-                packet[IP].src = new_ip
-            if packet[IP].dst == old_ip:
-                packet[IP].dst = new_ip
-        return packet
-    def change_MAC(packet, old_mac, new_mac):
-        if packet.haslayer(Ether):
-            if packet[Ether].src == old_mac:
-                packet[Ether].src = new_mac
-            if packet[Ether].dst == old_mac:
-                packet[Ether].dst = new_mac
-        return packet
-    
-    packet_changed = False
+
+    def touch_checksums(pkt):
+        # IPv4
+        if pkt.haslayer(IP):
+            if hasattr(pkt[IP], "chksum"):
+                del pkt[IP].chksum
+        # IPv6 has no header checksum
+        if pkt.haslayer(TCP) and hasattr(pkt[TCP], "chksum"):
+            del pkt[TCP].chksum
+        if pkt.haslayer(UDP) and hasattr(pkt[UDP], "chksum"):
+            del pkt[UDP].chksum
+        return pkt
+
+    def change_ip_v4(pkt, old_ip: str, new_ip: str):
+        if pkt.haslayer(IP):
+            if pkt[IP].src == old_ip:
+                pkt[IP].src = new_ip
+            if pkt[IP].dst == old_ip:
+                pkt[IP].dst = new_ip
+        return touch_checksums(pkt)
+
+    def change_ip_v6(pkt, old_ip: str, new_ip: str):
+        if pkt.haslayer(IPv6):
+            if pkt[IPv6].src == old_ip:
+                pkt[IPv6].src = new_ip
+            if pkt[IPv6].dst == old_ip:
+                pkt[IPv6].dst = new_ip
+        return touch_checksums(pkt)
+
+    def change_mac(pkt, old_mac: str, new_mac: str):
+        if pkt.haslayer(Ether):
+            if pkt[Ether].src.lower() == old_mac.lower():
+                pkt[Ether].src = new_mac
+            if pkt[Ether].dst.lower() == old_mac.lower():
+                pkt[Ether].dst = new_mac
+        return pkt
 
     for key, value in preprocess_config.items():
         if key == "change_ip":
-            packet = change_IP(packet, meta["infected_ip_address"], value["infected_ip_address"])
-            packet = change_IP(packet, meta["gateway_ip_address"], value["gateway_ip_address"])
-            packet_changed = True
-        if key == "change_mac":   
-            packet = change_MAC(packet, meta["infected_mac_address"], value["infected_mac_address"])
-            packet = change_MAC(packet, meta["gateway_mac_address"], value["gateway_mac_address"])
-            packet_changed = True
-        
-        # Scapy recalculates if you delete checksum fields
-        if packet_changed and packet.haslayer(IP):
-            del packet[IP].chksum
-            if packet.haslayer(TCP): del packet[TCP].chksum
-            if packet.haslayer(UDP): del packet[UDP].chksum
+            old_inf = meta.get("infected_ip_address")
+            old_gw = meta.get("gateway_ip_address")
+            new_inf = value.get("infected_ip_address")
+            new_gw = value.get("gateway_ip_address")
+            if old_inf and new_inf:
+                packet = change_ip_v4(packet, old_inf, new_inf)
+                packet = change_ip_v6(packet, old_inf, new_inf)
+            if old_gw and new_gw:
+                packet = change_ip_v4(packet, old_gw, new_gw)
+                packet = change_ip_v6(packet, old_gw, new_gw)
+        elif key == "change_mac":
+            old_inf = meta.get("infected_mac_address")
+            old_gw = meta.get("gateway_mac_address")
+            new_inf = value.get("infected_mac_address")
+            new_gw = value.get("gateway_mac_address")
+            if old_inf and new_inf:
+                packet = change_mac(packet, old_inf, new_inf)
+            if old_gw and new_gw:
+                packet = change_mac(packet, old_gw, new_gw)
+
     return packet
 
 
-def read_config(config_file):
+def read_config(config_file: str) -> Optional[Dict[str, Any]]:
     """
-    Read the configuration file
+    Read the configuration YAML file.
     """
-    with open(config_file) as stream:
-        try:
-            config = yaml.safe_load(stream)
-            return config
-        except yaml.YAMLError as exc:
-            #print(exc)
-            return None
+    try:
+        with open(config_file, "r") as stream:
+            return yaml.safe_load(stream)
+    except Exception as exc:
+        print(f"[red]Failed to read config[/red] {config_file}: {exc}")
+        return None
 
 
-def load_repo_descriptors():
+def load_repo_descriptors() -> Dict[str, List[Dict[str, Any]]]:
     """
-    Load the descriptors of the repositories
+    Load the descriptors of the repositories listed in repositories.txt.
+    Returns a dict: {repo_url: [trace_dict, ...], ...}
+    For each trace, if trace_uri is relative, expand it using the repo base URL.
     """
-    repo_data = {}
-    with open("repositories.txt") as repos:
-        print("Downloading the repository descriptor")
-        for repo_url in track(repos.readlines(), description="Processing..."):
-            print(repo_url)
-            # download the file 
-            
-            r = requests.get(repo_url.strip(), allow_redirects=True)
-            # get the yaml
+    repo_data: Dict[str, List[Dict[str, Any]]] = {}
+    if not os.path.exists("repositories.txt"):
+        print("[yellow]repositories.txt not found. Skipping repository loading.[/yellow]")
+        return repo_data
+
+    print("Downloading the repository descriptor")
+    with open("repositories.txt", "r") as repos:
+        lines = [ln.strip() for ln in repos.readlines() if ln.strip()]
+        for repo_url in track(lines, description="Processing..."):
             try:
+                r = requests.get(repo_url, allow_redirects=True, timeout=30)
+                r.raise_for_status()
                 repo_config = yaml.safe_load(r.text)
-                for trace in repo_config['traces']:
-                    if not trace['trace_uri'].startswith("http"):
-                        # add the base url
-                        trace['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + trace['trace_uri']
-                        # print(f"Updated trace URI: {trace['trace_uri']}")
-                repo_data[repo_url] = repo_config
+
+                if not repo_config or 'traces' not in repo_config:
+                    print(f"[yellow]No 'traces' in repo config[/yellow] {repo_url}")
+                    continue
+
+                traces = repo_config['traces']
+                # Normalize trace_uri to absolute URLs
+                for trace in traces:
+                    uri = trace.get('trace_uri')
+                    if isinstance(uri, str) and not uri.startswith("http"):
+                        base = "/".join(repo_url.split('/')[:-1])
+                        trace['trace_uri'] = f"{base}/{uri}"
+
+                repo_data[repo_url] = traces
+
             except yaml.YAMLError as exc:
-                print(exc)
-                return None
+                print(f"[red]YAML error[/red] for {repo_url}: {exc}")
+                continue
+            except Exception as exc:
+                print(f"[red]Error[/red] fetching {repo_url}: {exc}")
+                continue
+
     return repo_data
 
 
-def create_conf_file():
+def create_conf_file() -> Dict[str, Any]:
     """
-    Create a configuration file
+    Interactive creation of a configuration file.
+    Lets the user pick traces from loaded repositories.
+    Lets the user pick an overlap mode and computes start times accordingly.
+    Optionally lets the user rewrite victim and gateway IP/MACs.
     """
     repo_data = load_repo_descriptors()
-    max_delay = 0
+
     victim_ip = None
     victim_mac = None
     gateway_ip = None
     gateway_mac = None
 
-    
-
-    def get_ip_address(msg):
-        is_valid = False
-        while not is_valid:
+    def get_ip_address(msg: str) -> str:
+        while True:
             address = prompt(msg)
             try:
                 ipaddress.ip_address(address)
-                is_valid = True
+                return address
             except ValueError:
-                is_valid = False
-        return address
+                pass  # re-prompt
 
-
-    def get_mac_address(msg):
-        """Check if the MAC address is valid"""
-        is_valid = False
-        while not is_valid:
+    def get_mac_address(msg: str) -> str:
+        while True:
             address = prompt(msg)
-            if len(address) == 17 and address.count(":") == 5:
-                is_valid = True
-            else:
-                is_valid = False
-        return address
-    
-        
+            if isinstance(address, str) and len(address) == 17 and address.count(":") == 5:
+                return address
+            # re-prompt
 
-    if confirm("Do you want the traces to start after a random time?"):
-        console.print("Each trace will start after a random time between 0 and the maximum delay in seconds.")
-        max_delay = prompt("Enter the maximum delay in seconds", target_type=int)
+    # IP/MAC remap
     if confirm("Do you want to change IP and MAC addresses of the packets of the traces?"):
         victim_ip = get_ip_address("Enter the victim IP address")
         victim_mac = get_mac_address("Enter the victim MAC address")
         gateway_ip = get_ip_address("Enter the gateway IP address")
         gateway_mac = get_mac_address("Enter the gateway MAC address")
 
-
     conf_file_name = "config.yaml"
-    traces = []
-    for repo_url, repo_config in repo_data.items():
-        console.print(Panel(f"Select the traces from the repository [italic]{repo_config}[/italic]"))
-        # Choose one item from a list
-        items = select_multiple(repo_config, lambda repo: repo['trace_name'], pagination=True, page_size=12, cursor_style="red")
+    traces: List[Dict[str, Any]] = []
+
+    # Let the user select traces from each repository
+    for repo_url, traces_list in repo_data.items():
+        console.print(Panel(f"Select traces from repository:\n[italic]{repo_url}[/italic]"))
+        if not traces_list:
+            continue
+        items = select_multiple(
+            traces_list,
+            lambda t: t.get('trace_name', '(unnamed trace)'),
+            pagination=True,
+            page_size=12,
+            cursor_style="red"
+        )
         traces.extend(items)
-    config_data = {
+
+    if not traces:
+        print("[yellow]No traces selected. Nothing to do.[/yellow]")
+        return {}
+
+    # Ask desired overlap level and compute starts
+    overlap_choice = select(
+        ["Low overlap", "High overlap", "All at once"],
+        cursor_style="red",
+        return_index=False
+    )
+
+    def compute_starts(selected_traces: List[Dict[str, Any]], mode: str) -> List[float]:
+        """
+        Compute start_at for each selected trace based on desired overlap.
+        Uses first_packet_ts and last_packet_ts from repository entries.
+        Returns a list of start times aligned with selected_traces order.
+        """
+        durations: List[float] = []
+        for t in selected_traces:
+            try:
+                first_ts = float(t.get("first_packet_ts", 0.0))
+                last_ts = float(t.get("last_packet_ts", 0.0))
+                d = max(0.0, last_ts - first_ts)
+            except Exception:
+                d = 0.0
+            durations.append(d)
+
+        n = len(selected_traces)
+        if n == 0:
+            return []
+
+        if mode == "All at once":
+            return [0.0] * n
+
+        starts = [0.0] * n
+
+        if mode == "Low overlap":
+            # small overlap: next trace starts when previous is at 90% of its duration
+            for i in range(1, n):
+                starts[i] = starts[i - 1] + durations[i - 1] * 0.9
+            return starts
+
+        if mode == "High overlap":
+            # heavy overlap: distribute starts within half of the longest duration
+            max_d = max(durations) if any(durations) else 0.0
+            span = max(1.0, max_d * 0.5)
+            if n == 1:
+                return [0.0]
+            step = span / (n - 1)
+            for i in range(n):
+                starts[i] = i * step
+            return starts
+
+        # fallback
+        return [0.0] * n
+
+    starts = compute_starts(traces, overlap_choice)
+
+    # Build final config
+    config_data: Dict[str, Any] = {
         "output_pcap": f"{OUTPUT_FOLDER}/output.pcap",
         "output_label": f"{OUTPUT_FOLDER}/output.csv",
         "version": 1.0,
         "traces": [],
     }
 
-    for trace in traces:
+    for idx, trace in enumerate(traces):
         d = {
-            "name": trace["trace_name"],
-            "uri": trace["trace_uri"],
-            "start_at": random.randint(0, max_delay),
+            "name": trace.get("trace_name", f"trace_{idx+1}"),
+            "uri": trace.get("trace_uri"),
+            "start_at": float(starts[idx]) if idx < len(starts) else 0.0,
             "meta": {
-                "infected_mac_address": trace["infected_mac_address"],
-                "infected_ip_address": trace["infected_ip_address"],
-                "gateway_mac_address": trace["gateway_mac_address"],
-                "gateway_ip_address": trace["gateway_ip_address"],
+                "infected_mac_address": trace.get("infected_mac_address"),
+                "infected_ip_address": trace.get("infected_ip_address"),
+                "gateway_mac_address": trace.get("gateway_mac_address"),
+                "gateway_ip_address": trace.get("gateway_ip_address"),
             },
             "preprocess": {}
         }
@@ -225,71 +349,87 @@ def create_conf_file():
                 "change_mac": {
                     "infected_mac_address": victim_mac,
                     "gateway_mac_address": gateway_mac,
-                }               
+                }
             }
         config_data["traces"].append(d)
-    # write the configuration file
+
+    # Write configuration file
     with open(conf_file_name, "w") as f:
-        yaml.dump(config_data, f)   
+        yaml.dump(config_data, f)
+
     console.print(f"{conf_file_name} has been created")
-
     console.print(Panel(f"Now launch: [red]python main.py {conf_file_name}[/red]"))
-
     return config_data
-            
 
-def compose_trace(conf_file): 
+
+def compose_trace(conf_file: str):
     """
-    Compose a trace from the configuration file
+    Compose a trace from the configuration file:
+    1) Load each selected pcap
+    2) Apply preprocess
+    3) Shift timestamps according to start_at
+    4) Merge and sort packets
+    5) Write output pcap and label CSV
     """
     config = read_config(conf_file)
-    output_buffer = []
+    if not config:
+        return
+
+    output_buffer: List[tuple] = []
     output_pcap = config.get("output_pcap", os.path.join(OUTPUT_FOLDER, "output.pcap"))
     output_label = config.get("output_label", os.path.join(OUTPUT_FOLDER, "output.csv"))
 
-    for trace_config in config['traces']:
-        capture_file = get_trace_file(trace_config['uri'])
-        start_at = trace_config.get("start_at", 0)
+    for trace_config in config.get('traces', []):
+        capture_path = get_trace_file(trace_config.get('uri', ''))
+        if not capture_path:
+            print(f"[yellow]Skipping trace with invalid URI[/yellow] {trace_config.get('uri')}")
+            continue
+
+        start_at = float(trace_config.get("start_at", 0.0))
         label = trace_config.get("name", "unknown")
-        meta =  trace_config.get("meta", {})
+        meta = trace_config.get("meta", {})
+        preprocesses_config = trace_config.get("preprocess", {})  # dict, not list
 
-        # get the list of the preprocess functions and their configuration
-        preprocesses_config = trace_config.get("preprocess", {})
+        try:
+            packets = rdpcap(capture_path)
+        except Exception as e:
+            print(f"[red]Failed to read pcap[/red] {capture_path}: {e}")
+            continue
 
-        packets = rdpcap(capture_file)
-        first_packet_time = packets[0].time if packets else 0
+        first_packet_time = packets[0].time if packets else 0.0
         print(f"Number of packets read: {len(packets)}")
 
-        for packet in track(packets, description=f"Processing packets..."):
-            # apply the preprocess functions
+        for packet in track(packets, description=f"Processing packets for {label}..."):
+            # apply preprocess and use the returned packet
             packet = apply_preprocess(packet, meta, preprocesses_config)
-            # change the timestamp of the packets   
-            packet.time = packet.time + start_at - first_packet_time
-            # compose the trace
-            output_buffer.append( (packet, label) )
+            # shift timestamps
+            packet.time = float(packet.time) + start_at - float(first_packet_time)
+            # collect
+            output_buffer.append((packet, label))
 
-        #packets.summary()  
-        
-                
-    # all the traces have been mixed in the buffer
-    # re-order the trace
+    # Reorder by time and write
     ordered_packets = sorted(output_buffer, key=lambda d: d[0].time)
-    if not os.path.exists(OUTPUT_FOLDER):
-        os.makedirs(OUTPUT_FOLDER)
-    wrpcap(output_pcap, map(lambda d: d[0], ordered_packets))
-    # write the label file
+    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+
+    wrpcap(output_pcap, (pkt for pkt, _ in ordered_packets))
+
+    # Write labels
     with open(output_label, "w") as f:
-        for packet, label in ordered_packets:
+        for _, label in ordered_packets:
             f.write(f"{label}\n")
 
-    # print a summary of the trace with SHA1
-    print(Panel(f"[bold red]➤[/bold red] Network trace created in {output_pcap}\n[bold red]➤[/bold red] Label available in {output_label}", title="Your trace is [bold red]done![/bold red]", subtitle="Thank you"))
+    # Print summary
+    print_summary(ordered_packets)
 
+    # Print final panel and SHA256 ID + QR
+    print(Panel(
+        f"[bold red]➤[/bold red] Network trace created in {output_pcap}\n"
+        f"[bold red]➤[/bold red] Labels available in {output_label}",
+        title="Your trace is [bold red]done![/bold red]",
+        subtitle="Thank you"
+    ))
 
-    #print(Panel(f"[bold red]➤[/bold red] Network trace created in {output_pcap}") )
-    #print(f"[bold red]➤[/bold red] Label available in {output_label}")
-
-    digest = hashlib.sha1(open(output_pcap, 'rb').read()).hexdigest()
+    digest = hashlib.sha256(open(output_pcap, 'rb').read()).hexdigest()
     qr_code_filename = os.path.join(OUTPUT_FOLDER, "trace_id.png")
     print(f"Describe your trace with the ID: [blue italic]{digest}[/blue italic] or with the QR code in [green italic]{qr_code_filename}[/green italic]")
     segno.make_qr(digest).save(qr_code_filename, scale=5)
@@ -298,15 +438,11 @@ def compose_trace(conf_file):
 def main(
         conf_file: Annotated[Optional[str], typer.Argument()] = None
 ):
-    
     if conf_file:
-        # create a trace file
         compose_trace(conf_file)
     else:
-        # create a configuration file
         create_conf_file()
 
-        
 
 if __name__ == "__main__":
     typer.run(main)
