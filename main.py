@@ -80,14 +80,24 @@ def apply_preprocess(packet, meta, preprocess_config):
             if packet[Ether].dst == old_mac:
                 packet[Ether].dst = new_mac
         return packet
+    
+    packet_changed = False
 
     for key, value in preprocess_config.items():
         if key == "change_ip":
             packet = change_IP(packet, meta["infected_ip_address"], value["infected_ip_address"])
             packet = change_IP(packet, meta["gateway_ip_address"], value["gateway_ip_address"])
-        elif key == "change_mac":   
+            packet_changed = True
+        if key == "change_mac":   
             packet = change_MAC(packet, meta["infected_mac_address"], value["infected_mac_address"])
             packet = change_MAC(packet, meta["gateway_mac_address"], value["gateway_mac_address"])
+            packet_changed = True
+        
+        # Scapy recalculates if you delete checksum fields
+        if packet_changed and packet.haslayer(IP):
+            del packet[IP].chksum
+            if packet.haslayer(TCP): del packet[TCP].chksum
+            if packet.haslayer(UDP): del packet[UDP].chksum
     return packet
 
 
@@ -124,7 +134,7 @@ def load_repo_descriptors():
                         # add the base url
                         trace['trace_uri'] = "/".join(repo_url.split('/')[:-1]) + '/' + trace['trace_uri']
                         # print(f"Updated trace URI: {trace['trace_uri']}")
-                #print(repo_config)  
+                repo_data[repo_url] = repo_config
             except yaml.YAMLError as exc:
                 print(exc)
                 return None
@@ -235,7 +245,7 @@ def compose_trace(conf_file):
     config = read_config(conf_file)
     output_buffer = []
     output_pcap = config.get("output_pcap", os.path.join(OUTPUT_FOLDER, "output.pcap"))
-    output_label = config.get("output_csv", os.path.join(OUTPUT_FOLDER, "output.csv"))
+    output_label = config.get("output_label", os.path.join(OUTPUT_FOLDER, "output.csv"))
 
     for trace_config in config['traces']:
         capture_file = get_trace_file(trace_config['uri'])
@@ -244,7 +254,7 @@ def compose_trace(conf_file):
         meta =  trace_config.get("meta", {})
 
         # get the list of the preprocess functions and their configuration
-        preprocesses_config = trace_config.get("preprocess", [])
+        preprocesses_config = trace_config.get("preprocess", {})
 
         packets = rdpcap(capture_file)
         first_packet_time = packets[0].time if packets else 0
@@ -252,7 +262,7 @@ def compose_trace(conf_file):
 
         for packet in track(packets, description=f"Processing packets..."):
             # apply the preprocess functions
-            apply_preprocess(packet, meta, preprocesses_config)
+            packet = apply_preprocess(packet, meta, preprocesses_config)
             # change the timestamp of the packets   
             packet.time = packet.time + start_at - first_packet_time
             # compose the trace
