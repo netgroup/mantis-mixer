@@ -179,6 +179,7 @@ def load_repo_descriptors() -> Dict[str, List[Dict[str, Any]]]:
         lines = [ln.strip() for ln in repos.readlines() if ln.strip()]
         for repo_url in track(lines, description="Processing..."):
             try:
+                print(repo_url)
                 r = requests.get(repo_url, allow_redirects=True, timeout=30)
                 r.raise_for_status()
                 repo_config = yaml.safe_load(r.text)
