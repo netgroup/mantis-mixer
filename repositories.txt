@@ -1,3 +1,3 @@
-https://raw.githubusercontent.com/netgroup/virussign-traces/main/repository_vs2024.06.09.yaml
+https://raw.githubusercontent.com/netgroup/bazaar-2025-08-trace/main/dataset_Bazaar_2025_08
 https://raw.githubusercontent.com/netgroup/background-trace/main/repository-background.yaml
 https://raw.githubusercontent.com/Hastatus12/benign_ids2017_traces/refs/heads/master/repository-background.yaml
