@@ -27,6 +27,11 @@ OUTPUT_FOLDER = 'output'
 console = Console()
 
 
+def short_hash(trace: Dict[str, Any]) -> str:
+    """Get first 7 chars of trace_sha256 hash, like git."""
+    return trace.get('trace_sha256', '')[:7]
+
+
 def print_summary(ordered_packets_with_labels: List[tuple]):
     """
     Print a simple summary table: packet counts by label and total packets.
@@ -248,10 +253,6 @@ def create_conf_file() -> Dict[str, Any]:
     conf_file_name = "config.yaml"
     traces: List[Dict[str, Any]] = []
 
-    def short_hash(trace: Dict[str, Any]) -> str:
-        """Get first 7 chars of sha256 hash, like git."""
-        return trace.get('sha256', '')[:7]
-
     # Let the user select traces from each repository
     for repo_url, traces_list in repo_data.items():
         console.print(Panel(f"Select traces from repository:\n[italic]{repo_url}[/italic]"))
@@ -335,7 +336,7 @@ def create_conf_file() -> Dict[str, Any]:
     for idx, trace in enumerate(traces):
         d = {
             "name": trace.get("trace_name", f"trace_{idx+1}"),
-            "sha256": trace.get("sha256", ""),
+            "trace_sha256": trace.get("trace_sha256", ""),
             "uri": trace.get("trace_uri"),
             "start_at": float(starts[idx]) if idx < len(starts) else 0.0,
             "meta": {
@@ -392,7 +393,7 @@ def compose_trace(conf_file: str):
             continue
 
         start_at = float(trace_config.get("start_at", 0.0))
-        label = f"{trace_config.get('name', 'unknown')}-{trace_config.get('sha256', '')[:7]}"
+        label = f"{trace_config.get('name', 'unknown')}-{short_hash(trace_config)}"
         meta = trace_config.get("meta", {})
         preprocesses_config = trace_config.get("preprocess", {})  # dict, not list
 
