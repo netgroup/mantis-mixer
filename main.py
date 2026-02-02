@@ -181,7 +181,7 @@ def load_repo_descriptors() -> Dict[str, List[Dict[str, Any]]]:
 
     print("Downloading the repository descriptor")
     with open("repositories.txt", "r") as repos:
-        lines = [ln.strip() for ln in repos.readlines() if ln.strip()]
+        lines = [ln.split('#')[0].strip() for ln in repos.readlines() if ln.split('#')[0].strip()]
         for repo_url in track(lines, description="Processing..."):
             try:
                 print(repo_url)
