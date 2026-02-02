@@ -248,6 +248,10 @@ def create_conf_file() -> Dict[str, Any]:
     conf_file_name = "config.yaml"
     traces: List[Dict[str, Any]] = []
 
+    def short_hash(trace: Dict[str, Any]) -> str:
+        """Get first 7 chars of sha256 hash, like git."""
+        return trace.get('sha256', '')[:7]
+
     # Let the user select traces from each repository
     for repo_url, traces_list in repo_data.items():
         console.print(Panel(f"Select traces from repository:\n[italic]{repo_url}[/italic]"))
@@ -255,7 +259,7 @@ def create_conf_file() -> Dict[str, Any]:
             continue
         items = select_multiple(
             traces_list,
-            lambda t: t.get('trace_name', '(unnamed trace)'),
+            lambda t: f"{t.get('trace_name', '(unnamed trace)')} ({short_hash(t)})",
             pagination=True,
             page_size=12,
             cursor_style="red"
@@ -331,6 +335,7 @@ def create_conf_file() -> Dict[str, Any]:
     for idx, trace in enumerate(traces):
         d = {
             "name": trace.get("trace_name", f"trace_{idx+1}"),
+            "sha256": trace.get("sha256", ""),
             "uri": trace.get("trace_uri"),
             "start_at": float(starts[idx]) if idx < len(starts) else 0.0,
             "meta": {
@@ -387,7 +392,7 @@ def compose_trace(conf_file: str):
             continue
 
         start_at = float(trace_config.get("start_at", 0.0))
-        label = trace_config.get("name", "unknown")
+        label = f"{trace_config.get('name', 'unknown')}-{trace_config.get('sha256', '')[:7]}"
         meta = trace_config.get("meta", {})
         preprocesses_config = trace_config.get("preprocess", {})  # dict, not list
 
