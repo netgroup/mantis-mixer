@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-3776ab)](#install)
-[![Part of MANTIS](https://img.shields.io/badge/part_of-MANTIS-8250df)](https://github.com/netgroup/mantis-framework)
+[![Part of MANTIS](assets/part-of-mantis.svg)](https://github.com/netgroup/mantis-framework)
 
 The MANTIS Mixer creates labeled network traces. You choose malware and background captures from one or more datasets, and it mixes them into one PCAP file and a CSV file with a label for each packet.
 
