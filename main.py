@@ -23,6 +23,9 @@ from rich.console import Console
 
 DOWNLOAD_FOLDER = 'download'
 OUTPUT_FOLDER = 'output'
+RAW_GITHUB_URL = 'https://raw.githubusercontent.com/'
+LFS_GITHUB_URL = 'https://media.githubusercontent.com/media/'
+LFS_POINTER_PREFIX = b'version https://git-lfs.github.com/spec/'
 
 console = Console()
 
@@ -63,6 +66,27 @@ def check_trace_hash(filepath: str, expected_sha256: str) -> None:
         print(f"[yellow]Warning: SHA-256 of[/yellow] {filepath} [yellow]does not match its trace_sha256[/yellow]")
 
 
+def is_lfs_pointer(filepath: str) -> bool:
+    """Tell whether the file is a Git LFS pointer instead of a real capture."""
+    with open(filepath, 'rb') as f:
+        return f.read(len(LFS_POINTER_PREFIX)) == LFS_POINTER_PREFIX
+
+
+def download(uri: str) -> bytes:
+    """
+    Download a file. GitHub raw URLs return only a pointer for files stored
+    with Git LFS: in that case, fetch the real file from the LFS URL.
+    """
+    r = requests.get(uri, allow_redirects=True, timeout=30)
+    r.raise_for_status()
+    if r.content.startswith(LFS_POINTER_PREFIX) and uri.startswith(RAW_GITHUB_URL):
+        r = requests.get(uri.replace(RAW_GITHUB_URL, LFS_GITHUB_URL, 1), allow_redirects=True, timeout=30)
+        r.raise_for_status()
+    if r.content.startswith(LFS_POINTER_PREFIX):
+        raise ValueError("the server returned a Git LFS pointer instead of the file")
+    return r.content
+
+
 def get_trace_file(uri: str) -> Optional[str]:
     """
     Return a local file path for the given trace.
@@ -78,15 +102,14 @@ def get_trace_file(uri: str) -> Optional[str]:
         url_hash = hashlib.sha256(uri.encode()).hexdigest()[:16]
         filename = f"{url_hash}-{uri.split('/')[-1] or 'trace.pcap'}"
         filepath = os.path.join(DOWNLOAD_FOLDER, filename)
-        if os.path.exists(filepath):
+        if os.path.exists(filepath) and not is_lfs_pointer(filepath):
             print(f"[green]Opening[/green] [italic]{filepath}[/italic]")
             return filepath
         try:
             print(f"[green]Downloading[/green] [italic]{uri}[/italic] to {filepath}")
-            r = requests.get(uri, allow_redirects=True, timeout=30)
-            r.raise_for_status()
+            content = download(uri)
             with open(filepath, 'wb') as f:
-                f.write(r.content)
+                f.write(content)
             return filepath
         except Exception as e:
             print(f"[red]Download failed[/red] for {uri}: {e}")
