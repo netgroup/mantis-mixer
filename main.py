@@ -53,17 +53,30 @@ def print_summary(ordered_packets_with_labels: List[tuple]):
     console.print(table)
 
 
+def check_trace_hash(filepath: str, expected_sha256: str) -> None:
+    """Warn if the file does not match the trace_sha256 of its descriptor."""
+    if not expected_sha256:
+        return
+    with open(filepath, 'rb') as f:
+        actual_sha256 = hashlib.sha256(f.read()).hexdigest()
+    if actual_sha256 != expected_sha256.strip().lower():
+        print(f"[yellow]Warning: SHA-256 of[/yellow] {filepath} [yellow]does not match its trace_sha256[/yellow]")
+
+
 def get_trace_file(uri: str) -> Optional[str]:
     """
     Return a local file path for the given trace.
     If uri is HTTP(S), download it once into DOWNLOAD_FOLDER.
+    The local name includes a hash of the full URL, because different traces
+    can share the same file name (e.g. .../clean.pcap).
     If it is already a local path, return it if it exists.
     """
     os.makedirs(DOWNLOAD_FOLDER, exist_ok=True)
 
     # Remote URL
     if uri.startswith("http"):
-        filename = uri.split('/')[-1] or "trace.pcap"
+        url_hash = hashlib.sha256(uri.encode()).hexdigest()[:16]
+        filename = f"{url_hash}-{uri.split('/')[-1] or 'trace.pcap'}"
         filepath = os.path.join(DOWNLOAD_FOLDER, filename)
         if os.path.exists(filepath):
             print(f"[green]Opening[/green] [italic]{filepath}[/italic]")
@@ -391,6 +404,7 @@ def compose_trace(conf_file: str):
         if not capture_path:
             print(f"[yellow]Skipping trace with invalid URI[/yellow] {trace_config.get('uri')}")
             continue
+        check_trace_hash(capture_path, trace_config.get('trace_sha256') or '')
 
         start_at = float(trace_config.get("start_at", 0.0))
         label = f"{trace_config.get('name', 'unknown')}-{short_hash(trace_config)}"
